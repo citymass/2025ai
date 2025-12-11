@@ -1,0 +1,1454 @@
+---
+title: "🌍 인구 교실 / Exploración Demográfica Mundial"
+author: "한국-파라과이 국제공동수업 / Clase Conjunta Corea-Paraguay"
+format: 
+  dashboard:
+    theme: cosmo
+    scrolling: TRUE
+    logo: "🌏"
+---
+
+```{r}
+#| label: setup
+#| include: false
+
+# 패키지 로드
+if (!require("pacman")) install.packages("pacman")
+pacman::p_load(tidyverse, leaflet, plotly, htmltools, knitr, scales, DT, ggiraph, gganimate, shiny)
+
+# CRAN 미러 설정 (패키지 설치 전에 반드시 필요)
+options(repos = c(CRAN = "https://cran.rstudio.com/"))
+
+# 필요한 패키지 설치 함수
+install_if_missing <- function(packages) {
+  for (pkg in packages) {
+    if (!requireNamespace(pkg, quietly = TRUE)) {
+      message(paste("패키지", pkg, "를 설치합니다..."))
+      install.packages(pkg, repos = "https://cran.rstudio.com/")
+    } else {
+      message(paste("패키지", pkg, "는 이미 설치되어 있습니다."))
+    }
+  }
+}
+
+# 필요한 패키지 리스트
+required_packages <- c("httr", "jsonlite", "shiny", "leaflet", "htmltools")
+
+# 패키지 설치
+install_if_missing(required_packages)
+
+# 패키지 로드
+library(httr)
+library(jsonlite)
+library(shiny)
+library(leaflet)
+library(htmltools)
+
+# 언어 전환 JavaScript 추가
+lang_switcher <- HTML("
+<script>
+let currentLang = 'ko';
+
+function switchLanguage(lang) {
+  currentLang = lang;
+  
+  document.querySelectorAll('.lang-ko').forEach(el => {
+    el.style.display = lang === 'ko' ? 'block' : 'none';
+  });
+  
+  document.querySelectorAll('.lang-es').forEach(el => {
+    el.style.display = lang === 'es' ? 'block' : 'none';
+  });
+  
+  document.querySelectorAll('.lang-btn').forEach(btn => {
+    btn.classList.remove('active');
+  });
+  document.querySelector('.lang-btn-' + lang).classList.add('active');
+}
+
+window.addEventListener('DOMContentLoaded', function() {
+  switchLanguage('ko');
+});
+</script>
+
+<style>
+:root {
+  --primary-blue: #0047A0;
+  --primary-red: #D52B1E;
+  --light-blue: #E3F2FD;
+  --light-red: #FFEBEE;
+}
+
+body {
+  background: linear-gradient(135deg, #E3F2FD 0%, #FFFFFF 50%, #FFEBEE 100%);
+}
+
+.lang-buttons {
+  position: fixed;
+  top: 3px;
+  right: 3px;
+  z-index: 9999;
+  display: flex;
+  gap: 3px;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.15);
+  border-radius: 1px;
+  background: transparent;
+  padding: 1px;
+  border: 1px solid #0047A0;
+}
+
+.lang-btn {
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  font-size: 4px;
+  font-weight: bold;
+  cursor: pointer;
+  transition: all 0.3s;
+  background: #f5f5f5;
+  color: #666;
+}
+
+.lang-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+}
+
+.lang-btn.lang-btn-ko.active {
+  background: #0047A0;
+  color: white;
+  border-color: #0047A0;
+}
+
+.lang-btn.lang-btn-es.active {
+  background: #D52B1E;
+  color: white;
+  border-color: #D52B1E;
+}
+
+.lang-ko, .lang-es {
+  display: none;
+}
+
+.card {
+  border-radius: 12px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+  border: 2px solid #E3F2FD;
+  background: white;
+}
+
+.gradient-header {
+  background: linear-gradient(135deg, #0047A0 0%, #D52B1E 100%);
+  color: white;
+  padding: 8px;
+  border-radius: 5px;
+  margin-bottom: 10px;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.15);
+}
+
+.highlight-box {
+  background: linear-gradient(135deg, #E3F2FD 0%, #FFEBEE 100%);
+  border-left: 5px solid #0047A0;
+  padding: 18px;
+  margin: 12px 0;
+  border-radius: 8px;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+}
+
+.news-card {
+  background: white;
+  border: 2px solid #0047A0;
+  border-radius: 12px;
+  padding: 20px;
+  margin: 15px 0;
+  box-shadow: 0 4px 10px rgba(0,71,160,0.1);
+}
+
+.news-card img {
+  width: 100%;
+  max-width: 200px;
+  border-radius: 8px;
+  margin: 0 auto 15px auto;
+  display: block;
+}
+
+.padlet-container {
+  border: 3px solid #0047A0;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 6px 16px rgba(0,71,160,0.2);
+  background: white;
+}
+
+.pretty-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+}
+
+.pretty-table thead {
+  background: linear-gradient(135deg, #0047A0 0%, #D52B1E 100%);
+  color: white;
+}
+
+.pretty-table th {
+  padding: 15px;
+  text-align: left;
+  font-weight: bold;
+  font-size: 16px;
+}
+
+.pretty-table td {
+  padding: 12px 15px;
+  border-bottom: 1px solid #e0e0e0;
+  font-size: 14px;
+}
+
+.pretty-table tbody tr:hover {
+  background: #f5f5f5;
+}
+
+.pretty-table tbody tr:nth-child(even) {
+  background: #fafafa;
+}
+</style>
+
+<div class='lang-buttons'>
+  <button class='lang-btn lang-btn-ko active' onclick='switchLanguage(\"ko\")'>🇰🇷 한국어</button>
+  <button class='lang-btn lang-btn-es' onclick='switchLanguage(\"es\")'>🇵🇾 Español</button>
+</div>
+")
+
+# 인구 데이터
+years <- seq(1960, 2020, by = 5)
+
+pop_full <- tibble(
+  Year = rep(years, 2),
+  Country = c(rep("한국 / Korea", 13), rep("파라과이 / Paraguay", 13)),
+  Population = c(
+    25.0, 28.7, 32.2, 35.3, 38.1, 40.4, 42.9, 45.1, 47.0, 48.6, 49.6, 50.7, 51.8,
+    1.9, 2.2, 2.5, 2.8, 3.2, 3.6, 4.2, 4.7, 5.3, 5.8, 6.2, 6.6, 7.1
+  )
+)
+
+pop_2024 <- tibble(
+  Year = c(2024, 2024),
+  Country = c("한국 / Korea", "파라과이 / Paraguay"),
+  Population = c(51.7, 7.5)
+)
+
+pop_full <- bind_rows(pop_full, pop_2024) %>%
+  arrange(Country, Year)
+
+pop_data <- pop_full %>%
+  group_by(Country) %>%
+  mutate(
+    Growth_Rate = (Population / lag(Population))^(1/5) - 1,
+    Period = paste0(lag(Year), "-", Year)
+  ) %>%
+  ungroup() %>%
+  filter(!is.na(Growth_Rate))
+
+# 연령별 인구 구조 (세분화)
+age_structure <- tibble(
+  Country = rep(c("한국 / Korea", "파라과이 / Paraguay"), each = 5),
+  AgeGroup = rep(c("0-14세", "15-24세", "25-54세", "55-64세", "65세 이상"), 2),
+  AgeGroup_ES = rep(c("0-14 años", "15-24 años", "25-54 años", "55-64 años", "65+ años"), 2),
+  Percentage = c(11.0, 10.5, 42.0, 17.0, 18.5, 28.0, 18.0, 35.0, 12.0, 7.0),
+  Count_Millions = c(5.7, 5.4, 21.7, 8.8, 9.6, 2.1, 1.35, 2.62, 0.9, 0.5)
+)
+
+# 비교 통계
+comparison_stats <- tibble(
+  Indicator_KO = c("총인구", "인구밀도", "중위연령", "출산율", "기대수명", "도시화율"),
+  Indicator_ES = c("Población Total", "Densidad", "Edad Mediana", "Tasa de Fertilidad", "Esperanza de Vida", "Urbanización"),
+  Korea = c("51.7백만", "527명/km²", "45.0세", "0.72명", "83.7세", "81.4%"),
+  Paraguay = c("7.5백만", "18명/km²", "26.5세", "2.4명", "74.3세", "62.2%")
+)
+
+colors <- c("한국 / Korea" = "#0047A0", "파라과이 / Paraguay" = "#D52B1E")
+```
+
+```{r}
+#| echo: false
+#| results: asis
+lang_switcher
+```
+
+# 🏫 인구 수업 시작 / Inicio
+
+## Row {height="3%"}
+
+```{r}
+#| content: valuebox
+#| title: "학습 주제 / Tema"
+list(
+  icon = "globe",
+  color = "primary",
+  value = "세계 인구 탐구"
+)
+```
+
+```{r}
+#| content: valuebox
+#| title: "국가 / Países"
+list(
+  icon = "people-fill",
+  color = "success",
+  value = "🇰🇷 & 🇵🇾"
+)
+```
+
+```{r}
+#| content: valuebox
+#| title: "한국 / Corea"
+list(
+  icon = "person-fill",
+  color = "info",
+  value = "51.7M"
+)
+```
+
+```{r}
+#| content: valuebox
+#| title: "파라과이 / Paraguay"
+list(
+  icon = "person-fill",
+  color = "danger",
+  value = "7.5M"
+)
+```
+
+## Row {height="230"}
+
+::: {.card}
+<div class="lang-ko">
+<div style="background: linear-gradient(135deg, #0047A0 0%, #D52B1E 100%); color: white; padding: 12px; border-radius: 8px; margin-bottom: 10px;">
+<h4 style="margin:0; font-size: 16px;">📚 학습 목표</h4>
+</div>
+
+<div style="background: linear-gradient(135deg, #E3F2FD 0%, #FFEBEE 100%); border-left: 3px solid #0047A0; padding: 10px; margin: 8px 0; border-radius: 6px; font-size: 13px;">
+<p style="margin: 0;"><strong>🎯 지식:</strong> 세계 인구 분포를 파악하고, 두 나라의 인구 특징을 설명할 수 있다.</p>
+</div>
+
+<div style="background: linear-gradient(135deg, #E3F2FD 0%, #FFEBEE 100%); border-left: 3px solid #0047A0; padding: 10px; margin: 8px 0; border-radius: 6px; font-size: 13px;">
+<p style="margin: 0;"><strong>🔍 탐구:</strong> 그래프와 지도를 통해 인구 변화의 원인을 분석할 수 있다.</p>
+</div>
+
+<div style="background: linear-gradient(135deg, #E3F2FD 0%, #FFEBEE 100%); border-left: 3px solid #0047A0; padding: 10px; margin: 8px 0; border-radius: 6px; font-size: 13px;">
+<p style="margin: 0;"><strong>💡 태도:</strong> 지구촌 인구 문제에 관심을 갖고 협력하는 태도를 기른다.</p>
+</div>
+</div>
+
+<div class="lang-es">
+<div style="background: linear-gradient(135deg, #0047A0 0%, #D52B1E 100%); color: white; padding: 12px; border-radius: 8px; margin-bottom: 10px;">
+<h4 style="margin:0; font-size: 16px;">📚 Objetivos</h4>
+</div>
+
+<div style="background: linear-gradient(135deg, #E3F2FD 0%, #FFEBEE 100%); border-left: 3px solid #0047A0; padding: 10px; margin: 8px 0; border-radius: 6px; font-size: 13px;">
+<p style="margin: 0;"><strong>🎯 Conocimiento:</strong> Comprender la distribución poblacional y características de ambos países.</p>
+</div>
+
+<div style="background: linear-gradient(135deg, #E3F2FD 0%, #FFEBEE 100%); border-left: 3px solid #0047A0; padding: 10px; margin: 8px 0; border-radius: 6px; font-size: 13px;">
+<p style="margin: 0;"><strong>🔍 Investigación:</strong> Analizar causas de cambios poblacionales mediante gráficos.</p>
+</div>
+
+<div style="background: linear-gradient(135deg, #E3F2FD 0%, #FFEBEE 100%); border-left: 3px solid #0047A0; padding: 10px; margin: 8px 0; border-radius: 6px; font-size: 13px;">
+<p style="margin: 0;"><strong>💡 Actitud:</strong> Desarrollar interés en problemas poblacionales globales.</p>
+</div>
+</div>
+:::
+
+## Row{height="400"}
+
+```{r}
+#| title: "💭 워드클라우드 / Nube de Palabras"
+#| padding: 0
+
+htmltools::HTML("
+<div style='background: linear-gradient(135deg, #E3F2FD 0%, #FFEBEE 100%); padding: 15px; border-radius: 12px 12px 0 0; border: 3px solid #0047A0; border-bottom: none;'>
+  <div class='lang-ko' style='display: block;'>
+    <p style='margin: 0; font-size: 14px; color: #0047A0; font-weight: bold;'>
+      📱 <strong>참여 방법:</strong> menti.com에 접속하여 코드(73049626)를 입력하고 인구하면 떠오르는 단어를 적어보세요!
+    </p>
+  </div>
+  <div class='lang-es' style='display: none;'>
+    <p style='margin: 0; font-size: 14px; color: #0047A0; font-weight: bold;'>
+      📱 <strong>Cómo participar:</strong> ¡Vaya a menti.com, ingrese el código (73049626) y escriba la palabra que le viene a la mente cuando piensa en población!
+    </p>
+  </div>
+</div>
+<div style='position: relative; width: 100%; height: 400px; background: white; overflow: hidden; border: 3px solid #0047A0; border-top: none; border-radius: 0 0 12px 12px;'>
+  <iframe sandbox='allow-scripts allow-same-origin allow-presentation' 
+          allowfullscreen='true' 
+          allowtransparency='true' 
+          frameborder='0' 
+          src='https://www.mentimeter.com/app/presentation/alwrp9tqpfyb8mcpt5zry8xhwjesyjpy/embed' 
+          style='position: absolute; top: 0; left: 0; width: 100%; height: 100%;'>
+  </iframe>
+</div>
+")
+```
+
+# 📊 두 나라의 인구 탐구 / Exploración
+
+## Row {height="50"} 
+
+🗺️ 두 나라의 위치, 인구와 인구밀도 / Ubicación de los Países
+
+## Row {height="300"}
+
+### Column {width="50%"}
+```{r}
+#| title: "🌏 한국 🇰🇷 과 파라과이 🇵🇾 위치, 인구와 인구밀도 비교"
+#| padding: 0
+
+library(leaflet)
+library(htmltools)
+
+# 한국 시도별 데이터
+korea_regions <- data.frame(
+  country = "Korea",
+  region_kr = c("서울", "부산", "인천", "대구", "대전", "광주", "울산", "세종",
+                "경기도", "강원도", "충청북도", "충청남도", 
+                "전라북도", "전라남도", "경상북도", "경상남도", "제주"),
+  region_es = c("Seúl", "Busan", "Incheon", "Daegu", "Daejeon", "Gwangju", "Ulsan", "Sejong",
+                "Gyeonggi", "Gangwon", "Chungbuk", "Chungnam",
+                "Jeonbuk", "Jeonnam", "Gyeongbuk", "Gyeongnam", "Jeju"),
+  lng = c(126.9780, 129.0756, 126.7052, 128.6014, 127.3845, 126.8526, 129.3114, 127.2890,
+          127.0186, 128.1555, 127.4911, 126.8000,
+          127.1530, 126.9910, 128.8889, 128.2132, 126.5312),
+  lat = c(37.5665, 35.1796, 37.4563, 35.8714, 36.3504, 35.1595, 35.5384, 36.4800,
+          37.4138, 37.8228, 36.8000, 36.5184,
+          35.7175, 34.8679, 36.2480, 35.4606, 33.4890),
+  population = c("9.7백만", "3.4백만", "3.0백만", "2.4백만", "1.5백만", "1.5백만", "1.1백만", "0.38백만",
+                 "13.5백만", "1.5백만", "1.6백만", "2.1백만", "1.8백만", "1.8백만", "2.6백만", "3.3백만", "0.67백만"),
+  density = c(16000, 4500, 2900, 2800, 2800, 3000, 1100, 550,
+              1350, 90, 220, 260, 280, 190, 140, 300, 360),
+  area_km2 = c(605, 770, 1063, 884, 540, 501, 1062, 465,
+               10183, 16875, 7407, 8204, 8067, 12247, 19030, 10533, 1849),
+  stringsAsFactors = FALSE
+)
+
+# 파라과이 주별 데이터
+paraguay_regions <- data.frame(
+  country = "Paraguay",
+  region_kr = c("아순시온", "센트랄", "알토파라나", "이타푸아", "카아구아수",
+                "파라과리", "코르디예라", "과이라", "카아사파", "미시오네스",
+                "산페드로", "콘셉시온", "아맘바이", "카닌데유", "프레시덴테아예스",
+                "녬부쿠", "보케론", "알토파라과이"),
+  region_es = c("Asunción", "Central", "Alto Paraná", "Itapúa", "Caaguazú",
+                "Paraguarí", "Cordillera", "Guairá", "Caazapá", "Misiones",
+                "San Pedro", "Concepción", "Amambay", "Canindeyú", "Presidente Hayes",
+                "Ñeembucú", "Boquerón", "Alto Paraguay"),
+  lng = c(-57.5759, -57.4000, -54.8000, -56.2000, -56.0000,
+          -57.1500, -57.3000, -56.3000, -56.3700, -57.0000,
+          -56.6500, -57.4000, -56.0000, -55.6700, -59.5000,
+          -57.8000, -61.0000, -58.5000),
+  lat = c(-25.2637, -25.3500, -25.5000, -26.8000, -25.4500,
+          -25.6200, -25.3000, -25.7500, -26.2000, -26.9000,
+          -24.0000, -23.4000, -23.0000, -24.1500, -23.5000,
+          -27.0000, -22.0000, -20.0000),
+  population = c("525,294", "2,164,441", "796,906", "606,928", "517,526",
+                 "239,585", "289,640", "221,932", "170,924", "119,783",
+                 "429,388", "244,045", "163,000", "221,559", "122,452",
+                 "86,403", "62,004", "16,769"),
+  density = c(4500, 410, 54, 38, 45,
+              27, 60, 52, 18, 13,
+              22, 13, 11, 15, 2,
+              7, 1, 0.2),
+  area_km2 = c(117, 2465, 14895, 16525, 11474,
+               8705, 4948, 3846, 9496, 9556,
+               20002, 18051, 12933, 14667, 72907,
+               12147, 91669, 82349),
+  stringsAsFactors = FALSE
+)
+
+# 통일된 밀도 기준 색상 함수
+get_color_unified <- function(density) {
+  if(density >= 5000) return("#8B0000")       # 초고밀도
+  else if(density >= 1000) return("#B22222")  # 고밀도
+  else if(density >= 500) return("#DC143C")   # 중고밀도
+  else if(density >= 100) return("#FF6347")   # 중밀도
+  else if(density >= 50) return("#FF7F50")    # 중저밀도
+  else if(density >= 10) return("#FFA07A")    # 저밀도
+  else return("#FFE4E1")                       # 극저밀도
+}
+
+# 밀도 레벨 텍스트
+get_density_level <- function(density) {
+  if(density >= 5000) return("초고밀도 / Muy alta")
+  else if(density >= 1000) return("고밀도 / Alta")
+  else if(density >= 500) return("중고밀도 / Media-Alta")
+  else if(density >= 100) return("중밀도 / Media")
+  else if(density >= 50) return("중저밀도 / Media-Baja")
+  else if(density >= 10) return("저밀도 / Baja")
+  else return("극저밀도 / Muy baja")
+}
+
+# 지도 생성 - 전체 뷰 (한국과 파라과이가 모두 보이도록)
+combined_map <- leaflet() %>% 
+  addProviderTiles(providers$CartoDB.Positron) %>%
+  fitBounds(lng1 = -70, lat1 = -30, lng2 = 135, lat2 = 42)
+
+# 한국 지역 추가 (면적 큰 순서대로 먼저 그리기)
+korea_sorted <- korea_regions[order(korea_regions$area_km2, decreasing = TRUE), ]
+
+for(i in 1:nrow(korea_sorted)) {
+  color <- get_color_unified(korea_sorted$density[i])
+  # 면적 기반 반경 계산 (최소 반경 보장)
+  radius_m <- sqrt(korea_sorted$area_km2[i] / pi) * 1000
+  
+  # 면적이 작은 지역은 최소 크기 보장 (클릭 가능하도록)
+  if(korea_sorted$area_km2[i] < 1000) {
+    radius_m <- max(radius_m, 15000)  # 최소 15km 반경
+  }
+  
+  combined_map <- combined_map %>%
+    addCircles(
+      lng = korea_sorted$lng[i],
+      lat = korea_sorted$lat[i],
+      radius = radius_m,
+      color = "#0047A0",
+      fillColor = color,
+      fillOpacity = 0.6,
+      weight = 2.5,
+      popup = HTML(sprintf("
+        <div style='text-align:center; font-size:13px; font-weight:bold; min-width:260px;'>
+          <span style='font-size:32px;'>🇰🇷</span><br>
+          <b style='color:#0047A0; font-size:18px;'>%s</b><br>
+          <b style='color:#666; font-size:14px;'>%s</b><br>
+          <hr style='margin:10px 0; border-top:2px solid #0047A0;'>
+          <div style='text-align:left; padding:10px; background:#f8f9fa; border-radius:8px; margin:5px 0;'>
+            <table style='width:100%%; font-size:13px;'>
+              <tr><td>🌏 <b>국가:</b></td><td style='text-align:right;'><b>대한민국 🇰🇷</b></td></tr>
+              <tr><td>👥 <b>인구:</b></td><td style='text-align:right;'><b>%s</b></td></tr>
+              <tr><td>📊 <b>밀도:</b></td><td style='text-align:right;'><b>%s명/km²</b></td></tr>
+              <tr><td>📏 <b>면적:</b></td><td style='text-align:right;'><b>%s km²</b></td></tr>
+            </table>
+          </div>
+          <div style='background:%s; padding:12px; margin-top:8px; border-radius:8px; box-shadow: 0 3px 6px rgba(0,0,0,0.15);'>
+            <b style='color:#fff; font-size:14px;'>🏙️ %s</b>
+          </div>
+        </div>
+      ", 
+      korea_sorted$region_kr[i], 
+      korea_sorted$region_es[i],
+      korea_sorted$population[i],
+      format(korea_sorted$density[i], big.mark=","),
+      format(korea_sorted$area_km2[i], big.mark=","),
+      color,
+      get_density_level(korea_sorted$density[i])
+      )),
+      label = sprintf("🇰🇷 %s (%s)", korea_sorted$region_kr[i], korea_sorted$region_es[i]),
+      labelOptions = labelOptions(
+        style = list("font-weight" = "bold", "font-size" = "11px"),
+        direction = "top"
+      ),
+      group = "🇰🇷 대한민국 / Korea"
+    )
+}
+
+# 파라과이 지역 추가 (면적 큰 순서대로 먼저 그리기)
+paraguay_sorted <- paraguay_regions[order(paraguay_regions$area_km2, decreasing = TRUE), ]
+
+for(i in 1:nrow(paraguay_sorted)) {
+  color <- get_color_unified(paraguay_sorted$density[i])
+  # 면적 기반 반경 계산 (최소 반경 보장)
+  radius_m <- sqrt(paraguay_sorted$area_km2[i] / pi) * 1000
+  
+  # 면적이 작은 지역은 최소 크기 보장
+  if(paraguay_sorted$area_km2[i] < 1000) {
+    radius_m <- max(radius_m, 8000)  # 최소 8km 반경
+  }
+  
+  combined_map <- combined_map %>%
+    addCircles(
+      lng = paraguay_sorted$lng[i],
+      lat = paraguay_sorted$lat[i],
+      radius = radius_m,
+      color = "#D52B1E",
+      fillColor = color,
+      fillOpacity = 0.6,
+      weight = 2.5,
+      popup = HTML(sprintf("
+        <div style='text-align:center; font-size:13px; font-weight:bold; min-width:260px;'>
+          <span style='font-size:32px;'>🇵🇾</span><br>
+          <b style='color:#D52B1E; font-size:18px;'>%s</b><br>
+          <b style='color:#666; font-size:14px;'>%s</b><br>
+          <hr style='margin:10px 0; border-top:2px solid #D52B1E;'>
+          <div style='text-align:left; padding:10px; background:#f8f9fa; border-radius:8px; margin:5px 0;'>
+            <table style='width:100%%; font-size:13px;'>
+              <tr><td>🌏 <b>국가:</b></td><td style='text-align:right;'><b>파라과이 🇵🇾</b></td></tr>
+              <tr><td>👥 <b>인구:</b></td><td style='text-align:right;'><b>%s</b></td></tr>
+              <tr><td>📊 <b>밀도:</b></td><td style='text-align:right;'><b>%.1f명/km²</b></td></tr>
+              <tr><td>📏 <b>면적:</b></td><td style='text-align:right;'><b>%s km²</b></td></tr>
+            </table>
+          </div>
+          <div style='background:%s; padding:12px; margin-top:8px; border-radius:8px; box-shadow: 0 3px 6px rgba(0,0,0,0.15);'>
+            <b style='color:#fff; font-size:14px;'>🏘️ %s</b>
+          </div>
+        </div>
+      ", 
+      paraguay_sorted$region_es[i], 
+      paraguay_sorted$region_kr[i],
+      paraguay_sorted$population[i],
+      paraguay_sorted$density[i],
+      format(paraguay_sorted$area_km2[i], big.mark=","),
+      color,
+      get_density_level(paraguay_sorted$density[i])
+      )),
+      label = sprintf("🇵🇾 %s (%s)", paraguay_sorted$region_es[i], paraguay_sorted$region_kr[i]),
+      labelOptions = labelOptions(
+        style = list("font-weight" = "bold", "font-size" = "11px"),
+        direction = "top"
+      ),
+      group = "🇵🇾 파라과이 / Paraguay"
+    )
+}
+
+# 레이어 컨트롤 추가 (국가별로 켜고 끄기 가능)
+combined_map <- combined_map %>%
+  addLayersControl(
+    overlayGroups = c("🇰🇷 대한민국 / Korea", "🇵🇾 파라과이 / Paraguay"),
+    options = layersControlOptions(collapsed = FALSE),
+    position = "topleft"
+  ) %>%
+  addLegend(
+    position = "topright",
+    colors = c("#8B0000", "#B22222", "#DC143C", "#FF6347", "#FF7F50", "#FFA07A", "#FFE4E1"),
+    labels = c(
+      "≥5,000",
+      "1,000-4,999",
+      "500-999",
+      "100-499",
+      "50-99",
+      "10-49",
+      "&lt;10"
+    ),
+    title = "🌏 인구밀도 (명/km²)",
+    opacity = 0.7
+  )
+
+# CSS로 범례 크기 조정
+combined_map <- htmlwidgets::prependContent(
+  combined_map,
+  htmltools::tags$style(HTML("
+    .leaflet-control-layers,
+    .info.legend {
+      font-size: 10px !important;
+    }
+    .info.legend i {
+      width: 14px !important;
+      height: 14px !important;
+    }
+    .leaflet-control-layers {
+      background: white;
+      padding: 10px;
+      border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+    }
+  "))
+)
+
+combined_map
+```
+
+
+## Row {height="500"}
+
+
+```{r}
+#| title: "📈 인구 성장률 비교 / Tasa de Crecimiento"
+#| padding: 8
+
+# 질문 박스를 먼저 표시
+htmltools::HTML('
+<div style="margin-bottom: 15px; padding: 15px; background: linear-gradient(135deg, #E3F2FD 0%, #FFEBEE 100%); border: 2px solid #0047A0; border-radius: 10px;">
+  <div class="lang-ko" style="display: block;">
+    <h4 style="color: #0047A0; margin: 0 0 10px 0;">🤔 생각해봅시다</h4>
+    <p style="font-size: 10px; margin: 0;"><strong>질문:</strong>  그래프를 보고 두 나라의 인구 성장률 변화에서 어떤 차이점을 발견할 수 있나요? 그리고 그 이유를 생각해 봅시다.</p>
+  </div>
+  <div class="lang-es" style="display: none;">
+    <h4 style="color: #0047A0; margin: 0 0 10px 0;">🤔 Reflexionemos</h4>
+    <p style="font-size: 14px; margin: 0;"><strong>Pregunta:</strong> Al observar el gráfico, ¿qué diferencias encuentras en las tasas de crecimiento poblacional de ambos países? ¿Cuál podría ser la razón?</p>
+  </div>
+</div>
+')
+
+fig2 <- plot_ly(pop_data,
+                x = ~Period,
+                y = ~Growth_Rate * 100,
+                color = ~Country,
+                colors = colors,
+                type = 'bar',
+                text = ~paste0(round(Growth_Rate * 100, 2), "%"),
+                textposition = 'outside',
+                textfont = list(size = 12, color = '#333', family = 'Arial'),
+                hovertemplate = paste0(
+                  '<b>%{x}</b><br>',
+                  '성장률: %{y:.2f}%<br>',
+                  '<extra></extra>'
+                )) %>%
+  layout(
+    title = list(
+      text = "<b>기간별 인구 성장률 / Tasa de Crecimiento por Período</b>",
+      font = list(size = 11, color = 'black', family = 'Arial Black')
+    ),
+    xaxis = list(
+      title = "<b>기간 / Período</b>", 
+      tickangle = -45,
+      gridcolor = '#e5e5e5'
+    ),
+    yaxis = list(
+      title = "<b>성장률 (%) / Tasa (%)</b>",
+      gridcolor = '#e5e5e5'
+    ),
+    barmode = 'group',
+    legend = list(orientation = "h", y = 1.15, x = 0.5, xanchor = "center"),
+    plot_bgcolor = '#fafafa',
+    paper_bgcolor = 'white',
+    margin = list(l = 60, r = 40, t = 80, b = 100),
+    height = 370
+  )
+
+fig2
+```
+
+## Row 
+```{r}
+#| title: "🗺️ 구글 어스로 각 나라 살펴보며 특징 찾아보기 / Google Earth"
+#| padding: 0
+
+library(leaflet)
+
+leaflet() %>%
+  setView(lng = 35, lat = 10, zoom = 3) %>%
+  # 구글 하이브리드 타일 (위성 + 도로명)
+  addTiles(
+    urlTemplate = "https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}",
+    attribution = "Google",
+    group = "구글 하이브리드"
+  ) %>%
+  # 구글 위성
+  addTiles(
+    urlTemplate = "https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}",
+    attribution = "Google",
+    group = "구글 위성"
+  ) %>%
+  # 구글 지형
+  addTiles(
+    urlTemplate = "https://mt1.google.com/vt/lyrs=p&x={x}&y={y}&z={z}",
+    attribution = "Google",
+    group = "구글 지형"
+  ) %>%
+  # 일반 지도
+  addProviderTiles(providers$CartoDB.Positron, group = "일반 지도") %>%
+  # 마커 추가
+  addMarkers(
+    lng = 126.9780, lat = 37.5665,
+    popup = "🇰🇷 대한민국",
+    label = "한국"
+  ) %>%
+  addMarkers(
+    lng = -57.5759, lat = -25.2637,
+    popup = "🇵🇾 파라과이",
+    label = "파라과이"
+  ) %>%
+  # 레이어 선택
+  addLayersControl(
+    baseGroups = c("구글 하이브리드", "구글 위성", "구글 지형", "일반 지도"),
+    options = layersControlOptions(collapsed = FALSE)
+  )
+```
+
+# 🤖 AI 챗봇 / Chatbot AI
+
+## Row 
+```{r}
+#| title: "🤖 AI 인구 선생님 챗봇"
+#| padding: 0
+#| format: html
+```
+
+
+```{r}
+#| echo: false
+
+library(htmltools)
+
+tagList(
+  # CSS
+  tags$style(HTML('
+    #chat-container {
+      max-width: 700px;
+      margin: 20px auto;
+      border: 2px solid #ff6b6b;
+      border-radius: 20px;
+      overflow: hidden;
+      font-family: "Comic Sans MS", "맑은 고딕", sans-serif;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.15);
+    }
+    
+    #chat-header {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+      padding: 20px;
+      text-align: center;
+    }
+    
+    #chat-header h3 {
+      margin: 0 0 15px 0;
+      font-size: 22px;
+      text-shadow: 2px 2px 4px rgba(0,0,0,0.2);
+    }
+    
+    #language-selector {
+      display: flex;
+      justify-content: center;
+      gap: 10px;
+    }
+    
+    .lang-btn {
+      padding: 8px 20px;
+      border: 2px solid white;
+      background: transparent;
+      color: white;
+      border-radius: 20px;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: bold;
+      transition: all 0.3s;
+    }
+    
+    .lang-btn:hover {
+      background: white;
+      color: #667eea;
+    }
+    
+    .lang-btn.active {
+      background: white;
+      color: #667eea;
+    }
+    
+    #chat-messages {
+      height: 450px;
+      overflow-y: auto;
+      padding: 20px;
+      background: linear-gradient(180deg, #fff9e6 0%, #ffe6f0 100%);
+    }
+    
+    .message {
+      margin-bottom: 15px;
+      display: flex;
+      gap: 10px;
+      animation: slideIn 0.3s ease-out;
+    }
+    
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    
+    .user-message {
+      justify-content: flex-end;
+    }
+    
+    .message-content {
+      max-width: 75%;
+      padding: 12px 18px;
+      border-radius: 18px;
+      word-wrap: break-word;
+      font-size: 16px;
+      line-height: 1.5;
+    }
+    
+    .user-message .message-content {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+      border-bottom-right-radius: 5px;
+      box-shadow: 0 3px 10px rgba(102, 126, 234, 0.3);
+    }
+    
+    .bot-message .message-content {
+      background: white;
+      color: #333;
+      border: 2px solid #ff6b6b;
+      border-bottom-left-radius: 5px;
+      box-shadow: 0 3px 10px rgba(255, 107, 107, 0.2);
+    }
+    
+    #chat-input-container {
+      display: flex;
+      padding: 15px;
+      background: white;
+      border-top: 2px solid #ff6b6b;
+    }
+    
+    #chat-input {
+      flex: 1;
+      padding: 12px 20px;
+      border: 2px solid #ff6b6b;
+      border-radius: 25px;
+      outline: none;
+      font-size: 16px;
+    }
+    
+    #chat-input:focus {
+      border-color: #667eea;
+      box-shadow: 0 0 10px rgba(102, 126, 234, 0.3);
+    }
+    
+    #chat-send {
+      margin-left: 10px;
+      padding: 12px 25px;
+      background: linear-gradient(135deg, #ff6b6b 0%, #ff8e53 100%);
+      color: white;
+      border: none;
+      border-radius: 25px;
+      cursor: pointer;
+      font-weight: bold;
+      font-size: 16px;
+      transition: all 0.3s;
+      box-shadow: 0 4px 15px rgba(255, 107, 107, 0.4);
+    }
+    
+    #chat-send:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 20px rgba(255, 107, 107, 0.5);
+    }
+    
+    #chat-send:disabled {
+      background: #ccc;
+      cursor: not-allowed;
+      transform: none;
+    }
+    
+    #quick-questions {
+      display: flex;
+      gap: 10px;
+      padding: 15px;
+      background: #f8f9fa;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    
+    .quick-btn {
+      padding: 10px 15px;
+      background: white;
+      border: 2px solid #667eea;
+      border-radius: 20px;
+      cursor: pointer;
+      font-size: 20px;
+      transition: all 0.3s;
+    }
+    
+    .quick-btn:hover {
+      background: #667eea;
+      transform: scale(1.1);
+    }
+    
+    .typing-indicator {
+      display: flex;
+      gap: 5px;
+      padding: 10px 15px;
+    }
+    
+    .typing-indicator span {
+      width: 10px;
+      height: 10px;
+      background: #ff6b6b;
+      border-radius: 50%;
+      animation: typing 1.4s infinite;
+    }
+    
+    .typing-indicator span:nth-child(2) { animation-delay: 0.2s; }
+    .typing-indicator span:nth-child(3) { animation-delay: 0.4s; }
+    
+    @keyframes typing {
+      0%, 60%, 100% { transform: translateY(0); }
+      30% { transform: translateY(-10px); }
+    }
+  ')),
+  
+  # HTML
+  HTML('
+    <div id="chat-container">
+      <div id="chat-header">
+        <h3>🌍 인구 도우미 / Asistente de Población</h3>
+        <div id="language-selector">
+          <button class="lang-btn active" data-lang="ko">🇰🇷 한국어</button>
+          <button class="lang-btn" data-lang="es">🇵🇾 Español</button>
+        </div>
+      </div>
+      <div id="chat-messages"></div>
+      <div id="chat-input-container">
+        <input type="text" id="chat-input" placeholder="질문을 입력하세요..." />
+        <button id="chat-send">📤 전송</button>
+      </div>
+      <div id="quick-questions">
+        <button class="quick-btn" data-question-ko="세계 인구는 몇 명이야?" data-question-es="¿Cuántas personas hay en el mundo?">🌏</button>
+        <button class="quick-btn" data-question-ko="인구가 가장 많은 나라는?" data-question-es="¿Qué país tiene más población?">🏆</button>
+        <button class="quick-btn" data-question-ko="파라과이 인구는?" data-question-es="¿Cuántos habitantes tiene Paraguay?">🇵🇾</button>
+        <button class="quick-btn" data-question-ko="왜 인구가 중요해?" data-question-es="¿Por qué es importante la población?">💭</button>
+      </div>
+    </div>
+  '),
+  
+  # JavaScript
+  tags$script(HTML('
+    window.addEventListener("DOMContentLoaded", function() {
+      
+      const OPENAI_API_KEY = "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";
+      
+      const chatMessages = document.getElementById("chat-messages");
+      const chatInput = document.getElementById("chat-input");
+      const chatSend = document.getElementById("chat-send");
+      const langBtns = document.querySelectorAll(".lang-btn");
+      const quickBtns = document.querySelectorAll(".quick-btn");
+      
+      let currentLanguage = "ko";
+      let conversationHistory = [];
+      
+      const translations = {
+        ko: {
+          placeholder: "질문을 입력하세요...",
+          send: "📤 전송",
+          welcome: "안녕! 👋 나는 인구에 대해 알려주는 도우미야! 궁금한 걸 물어봐!"
+        },
+        es: {
+          placeholder: "Escribe tu pregunta...",
+          send: "📤 Enviar",
+          welcome: "¡Hola! 👋 Soy tu asistente de población. ¡Pregúntame lo que quieras!"
+        }
+      };
+      
+      const systemPrompt = {
+        ko: "당신은 초등학생들을 위한 친근한 인구 교육 도우미입니다. 이모지를 적극 사용하고, 쉽게 설명하며, 3-5문장으로 간결하게 답변하세요.",
+        es: "Eres un asistente educativo amigable sobre población para estudiantes de primaria. Usa emojis, explica de manera simple, y responde en 3-5 frases."
+      };
+      
+      langBtns.forEach(btn => {
+        btn.addEventListener("click", function() {
+          langBtns.forEach(b => b.classList.remove("active"));
+          btn.classList.add("active");
+          currentLanguage = btn.dataset.lang;
+          chatInput.placeholder = translations[currentLanguage].placeholder;
+          chatSend.textContent = translations[currentLanguage].send;
+          conversationHistory = [];
+          chatMessages.innerHTML = "";
+          addMessage(translations[currentLanguage].welcome, false);
+        });
+      });
+      
+      quickBtns.forEach(btn => {
+        btn.addEventListener("click", function() {
+          const question = currentLanguage === "ko" ? btn.dataset.questionKo : btn.dataset.questionEs;
+          chatInput.value = question;
+          handleSend();
+        });
+      });
+      
+      function addMessage(content, isUser = false) {
+        const messageDiv = document.createElement("div");
+        messageDiv.className = "message " + (isUser ? "user-message" : "bot-message");
+        const contentDiv = document.createElement("div");
+        contentDiv.className = "message-content";
+        contentDiv.textContent = content;
+        messageDiv.appendChild(contentDiv);
+        chatMessages.appendChild(messageDiv);
+        chatMessages.scrollTop = chatMessages.scrollHeight;
+      }
+      
+      function showTypingIndicator() {
+        const typingDiv = document.createElement("div");
+        typingDiv.className = "message bot-message";
+        typingDiv.id = "typing-indicator";
+        const indicator = document.createElement("div");
+        indicator.className = "typing-indicator";
+        indicator.innerHTML = "<span></span><span></span><span></span>";
+        typingDiv.appendChild(indicator);
+        chatMessages.appendChild(typingDiv);
+        chatMessages.scrollTop = chatMessages.scrollHeight;
+      }
+      
+      function removeTypingIndicator() {
+        const indicator = document.getElementById("typing-indicator");
+        if (indicator) indicator.remove();
+      }
+      
+      async function sendToChatGPT(userMessage) {
+        const messages = [
+          { role: "system", content: systemPrompt[currentLanguage] },
+          ...conversationHistory,
+          { role: "user", content: userMessage }
+        ];
+        
+        try {
+          const response = await fetch("https://api.openai.com/v1/chat/completions", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "Authorization": "Bearer " + OPENAI_API_KEY
+            },
+            body: JSON.stringify({
+              model: "gpt-3.5-turbo",
+              messages: messages,
+              temperature: 0.7,
+              max_tokens: 500
+            })
+          });
+          
+          if (!response.ok) {
+            throw new Error("API Error");
+          }
+          
+          const data = await response.json();
+          const botMessage = data.choices[0].message.content;
+          
+          conversationHistory.push(
+            { role: "user", content: userMessage },
+            { role: "assistant", content: botMessage }
+          );
+          
+          if (conversationHistory.length > 20) {
+            conversationHistory = conversationHistory.slice(-20);
+          }
+          
+          return botMessage;
+        } catch (error) {
+          return currentLanguage === "ko" ? "미안해! 오류가 생겼어. 다시 질문해줄래? 🙏" : "¡Lo siento! Hubo un error. 🙏";
+        }
+      }
+      
+      async function handleSend() {
+        const userMessage = chatInput.value.trim();
+        if (!userMessage) return;
+        
+        addMessage(userMessage, true);
+        chatInput.value = "";
+        chatSend.disabled = true;
+        chatInput.disabled = true;
+        
+        showTypingIndicator();
+        const botResponse = await sendToChatGPT(userMessage);
+        removeTypingIndicator();
+        
+        addMessage(botResponse, false);
+        chatSend.disabled = false;
+        chatInput.disabled = false;
+        chatInput.focus();
+      }
+      
+      chatSend.addEventListener("click", handleSend);
+      chatInput.addEventListener("keypress", function(e) {
+        if (e.key === "Enter") handleSend();
+      });
+      
+      addMessage(translations[currentLanguage].welcome, false);
+    });
+  '))
+)
+
+```
+
+# 🔍 심화 분석 / Análisis
+
+## Row {height="600"}
+
+### Column {width="50%"}
+
+```{r}
+#| title: "🇰🇷 대한민국 인구 피라미드 / Population Pyramid of South Korea"
+#| padding: 0
+
+htmltools::HTML("
+<style>
+  .pyramid-container {
+    width: 100%;
+    height: 550px;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 6px 16px rgba(0,71,160,0.2);
+    border: 3px solid #0047A0;
+    background: white;
+    position: relative;
+  }
+  
+  .pyramid-container iframe {
+    width: 100%;
+    height: 900px;
+    border: none;
+    position: absolute;
+    top: -150px;  /* 광고와 헤더 숨기기 */
+    left: 0;
+  }
+</style>
+
+<div class='pyramid-container'>
+  <iframe src='https://www.populationpyramid.net/republic-of-korea/2024/' 
+          scrolling='no'>
+  </iframe>
+</div>
+")
+```
+
+### Column {width="50%"}
+
+```{r}
+#| title: "🇵🇾 파라과이 인구 피라미드 / Pirámide Poblacional de Paraguay"
+#| padding: 0
+
+htmltools::HTML("
+<style>
+  .pyramid-container {
+    width: 100%;
+    height: 550px;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 6px 16px rgba(213,43,30,0.2);
+    border: 3px solid #D52B1E;
+    background: white;
+    position: relative;
+  }
+  
+  .pyramid-container iframe {
+    width: 100%;
+    height: 550px;
+    border: none;
+    position: absolute;
+    top: -50px;  /* 상단 여백 제거 */
+    left: 0;
+  }
+</style>
+
+<div class='pyramid-container'>
+  <iframe src='https://www.populationpyramid.net/paraguay/2024/' 
+          scrolling='no'>
+  </iframe>
+</div>
+")
+```
+
+## Row
+
+::: {.card}
+<div class="lang-ko">
+<div class="gradient-header">
+<h2 style="margin:0; color: white;">💬 생각을 나눠봅시다</h2>
+<p style="margin:5px 0 0 0; font-size:14px;">패들렛에 여러분의 생각을 적어주세요!</p>
+</div>
+
+<div style="display: grid; grid-template-columns: 1fr; gap: 20px; margin-top: 20px;">
+
+<div>
+<div class="highlight-box">
+<h3 style="color: #0047A0;">❓ 질문 1: 두 나라의 인구 구조 비교</h3>
+<p><strong>한국과 파라과이의 인구 피라미드를 보고, 두 나라의 연령 구조가 어떻게 다른지 설명해봅시다.</strong></p>
+</div>
+<div class="padlet-container">
+<iframe src="https://padlet.com/embed/xv0y7xtikfn6oymr" frameborder="0" allow="camera;microphone;geolocation;display-capture;clipboard-write" style="width:100%;height:450px;display:block;padding:0;margin:0"></iframe>
+</div>
+</div>
+
+<div>
+<div class="highlight-box">
+<h3 style="color: #0047A0;">❓ 질문 2: 인구 구조의 원인</h3>
+<p><strong>왜 한국은 고령 인구가 많고, 파라과이는 유소년 인구가 많을까요? 그 이유를 생각해봅시다.</strong></p>
+</div>
+<div class="padlet-container">
+<iframe src="https://padlet.com/embed/mceyatsjdv8i9flh" frameborder="0" allow="camera;microphone;geolocation;display-capture;clipboard-write" style="width:100%;height:450px;display:block;padding:0;margin:0"></iframe>
+</div>
+</div>
+
+<div>
+<div class="highlight-box">
+<h3 style="color: #0047A0;">❓ 질문 3: 미래 인구 예측</h3>
+<p><strong>30년 후 두 나라의 인구는 어떻게 변할까요? 그래프를 보고 예측해봅시다.</strong></p>
+</div>
+<div class="padlet-container">
+<iframe src="https://padlet.com/embed/aznfb8vsbv78otcj" frameborder="0" allow="camera;microphone;geolocation;display-capture;clipboard-write" style="width:100%;height:450px;display:block;padding:0;margin:0"></iframe>
+</div>
+</div>
+
+</div>
+</div>
+
+<div class="lang-es">
+<div class="gradient-header">
+<h2 style="margin:0; color: white;">💬 Compartamos Ideas</h2>
+<p style="margin:5px 0 0 0; font-size:14px;">¡Escribe tus pensamientos en Padlet!</p>
+</div>
+
+<div style="display: grid; grid-template-columns: 1fr; gap: 20px; margin-top: 20px;">
+
+<div>
+<div class="highlight-box">
+<h3 style="color: #0047A0;">❓ Pregunta 1: Comparación de Estructuras</h3>
+<p><strong>Observa las pirámides poblacionales y explica cómo difieren las estructuras de edad.</strong></p>
+</div>
+<div class="padlet-container">
+<iframe src="https://padlet.com/embed/xv0y7xtikfn6oymr" frameborder="0" allow="camera;microphone;geolocation;display-capture;clipboard-write" style="width:100%;height:450px;display:block;padding:0;margin:0"></iframe>
+</div>
+</div>
+
+<div>
+<div class="highlight-box">
+<h3 style="color: #0047A0;">❓ Pregunta 2: Causas de las Estructuras</h3>
+<p><strong>¿Por qué Corea tiene más ancianos y Paraguay más jóvenes? Piensa en las razones.</strong></p>
+</div>
+<div class="padlet-container">
+<iframe src="https://padlet.com/embed/mceyatsjdv8i9flh" frameborder="0" allow="camera;microphone;geolocation;display-capture;clipboard-write" style="width:100%;height:450px;display:block;padding:0;margin:0"></iframe>
+</div>
+</div>
+
+<div>
+<div class="highlight-box">
+<h3 style="color: #0047A0;">❓ Pregunta 3: Predicción Futura</h3>
+<p><strong>¿Cómo cambiará la población en 30 años? Predice usando los gráficos.</strong></p>
+</div>
+<div class="padlet-container">
+<iframe src="https://padlet.com/embed/aznfb8vsbv78otcj" frameborder="0" allow="camera;microphone;geolocation;display-capture;clipboard-write" style="width:100%;height:450px;display:block;padding:0;margin:0"></iframe>
+</div>
+</div>
+
+</div>
+</div>
+:::
+
+# 📚 참고 자료 / Referencias
+
+## Row
+
+### Column {width="50%"}
+
+::: {.card}
+<div class="lang-ko">
+<div class="news-card">
+<img src="https://upload.wikimedia.org/wikipedia/commons/thumb/0/09/Flag_of_South_Korea.svg/320px-Flag_of_South_Korea.svg.png" alt="한국 국기">
+<h3 style="color: #0047A0;">📰 한국의 저출산 문제</h3>
+<p><strong>합계출산율 0.72명</strong> - 세계 최저 수준</p>
+<p>한국은 2024년 기준 합계출산율이 0.72명으로 OECD 국가 중 최하위를 기록하고 있습니다. 이는 인구 유지를 위한 대체출산율 2.1명에 크게 못 미치는 수치입니다.</p>
+<p><strong>주요 원인:</strong></p>
+<ul>
+<li>경제적 불안정 (44.7%)</li>
+<li>높은 양육·교육비 (19.3%)</li>
+<li>일·가정 양립의 어려움</li>
+</ul>
+</div>
+</div>
+
+<div class="lang-es">
+<div class="news-card">
+<img src="https://upload.wikimedia.org/wikipedia/commons/thumb/0/09/Flag_of_South_Korea.svg/320px-Flag_of_South_Korea.svg.png" alt="Bandera de Corea">
+<h3 style="color: #0047A0;">📰 Problema de Baja Natalidad en Corea</h3>
+<p><strong>Tasa de fertilidad: 0.72</strong> - La más baja del mundo</p>
+<p>Corea registra una tasa de fertilidad de 0.72 en 2024, la más baja entre los países de la OCDE. Esto está muy por debajo de la tasa de reemplazo de 2.1.</p>
+<p><strong>Causas principales:</strong></p>
+<ul>
+<li>Inestabilidad económica (44.7%)</li>
+<li>Altos costos de crianza y educación (19.3%)</li>
+<li>Dificultad para equilibrar trabajo y familia</li>
+</ul>
+</div>
+</div>
+:::
+
+### Column {width="50%"}
+
+::: {.card}
+<div class="lang-ko">
+<div class="news-card">
+<img src="https://upload.wikimedia.org/wikipedia/commons/thumb/2/27/Flag_of_Paraguay.svg/320px-Flag_of_Paraguay.svg.png" alt="파라과이 국기">
+<h3 style="color: #D52B1E;">📰 파라과이의 젊은 인구</h3>
+<p><strong>유소년 인구 28%</strong> - 활기찬 미래</p>
+<p>파라과이는 0-14세 유소년 인구가 전체의 28%를 차지하며, 중위연령이 26.5세로 매우 젊은 인구 구조를 가지고 있습니다.</p>
+<p><strong>특징:</strong></p>
+<ul>
+<li>높은 출산율 (2.4명)</li>
+<li>젊은 노동력 풍부</li>
+<li>경제 성장 잠재력</li>
+</ul>
+</div>
+</div>
+
+<div class="lang-es">
+<div class="news-card">
+<img src="https://upload.wikimedia.org/wikipedia/commons/thumb/2/27/Flag_of_Paraguay.svg/320px-Flag_of_Paraguay.svg.png" alt="Bandera de Paraguay">
+<h3 style="color: #D52B1E;">📰 Población Joven de Paraguay</h3>
+<p><strong>28% población joven</strong> - Futuro vibrante</p>
+<p>Paraguay tiene el 28% de su población entre 0-14 años, con una edad mediana de 26.5 años, mostrando una estructura poblacional muy joven.</p>
+<p><strong>Características:</strong></p>
+<ul>
+<li>Alta tasa de fertilidad (2.4)</li>
+<li>Abundante fuerza laboral joven</li>
+<li>Potencial de crecimiento económico</li>
+</ul>
+</div>
+</div>
+:::
+
+## Row
+```{r}
+#| title: "🔢 주요 지표 비교 / Comparación de Indicadores"
+#| padding: 8
+
+htmltools::HTML(paste0("
+<div style='padding: 20px;'>
+  <div class='lang-ko'>
+    <h3 style='color: #0047A0; text-align: center; margin-bottom: 20px;'>📊 한국 vs 파라과이 주요 지표</h3>
+  </div>
+  <div class='lang-es'>
+    <h3 style='color: #0047A0; text-align: center; margin-bottom: 20px;'>📊 Corea vs Paraguay - Indicadores Clave</h3>
+  </div>
+  
+  <table class='pretty-table'>
+    <thead>
+      <tr>
+        <th style='width: 30%;'>
+          <div class='lang-ko'>지표</div>
+          <div class='lang-es'>Indicador</div>
+        </th>
+        <th style='width: 35%; text-align: center;'>🇰🇷 한국 / Corea</th>
+        <th style='width: 35%; text-align: center;'>🇵🇾 파라과이 / Paraguay</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>", comparison_stats$Indicator_KO[1], " / ", comparison_stats$Indicator_ES[1], "</strong></td>
+        <td style='text-align: center; color: #0047A0; font-weight: bold;'>", comparison_stats$Korea[1], "</td>
+        <td style='text-align: center; color: #D52B1E; font-weight: bold;'>", comparison_stats$Paraguay[1], "</td>
+      </tr>
+      <tr>
+        <td><strong>", comparison_stats$Indicator_KO[2], " / ", comparison_stats$Indicator_ES[2], "</strong></td>
+        <td style='text-align: center; color: #0047A0; font-weight: bold;'>", comparison_stats$Korea[2], "</td>
+        <td style='text-align: center; color: #D52B1E; font-weight: bold;'>", comparison_stats$Paraguay[2], "</td>
+      </tr>
+      <tr>
+        <td><strong>", comparison_stats$Indicator_KO[3], " / ", comparison_stats$Indicator_ES[3], "</strong></td>
+        <td style='text-align: center; color: #0047A0; font-weight: bold;'>", comparison_stats$Korea[3], "</td>
+        <td style='text-align: center; color: #D52B1E; font-weight: bold;'>", comparison_stats$Paraguay[3], "</td>
+      </tr>
+      <tr>
+        <td><strong>", comparison_stats$Indicator_KO[4], " / ", comparison_stats$Indicator_ES[4], "</strong></td>
+        <td style='text-align: center; color: #0047A0; font-weight: bold;'>", comparison_stats$Korea[4], "</td>
+        <td style='text-align: center; color: #D52B1E; font-weight: bold;'>", comparison_stats$Paraguay[4], "</td>
+      </tr>
+      <tr>
+        <td><strong>", comparison_stats$Indicator_KO[5], " / ", comparison_stats$Indicator_ES[5], "</strong></td>
+        <td style='text-align: center; color: #0047A0; font-weight: bold;'>", comparison_stats$Korea[5], "</td>
+        <td style='text-align: center; color: #D52B1E; font-weight: bold;'>", comparison_stats$Paraguay[5], "</td>
+      </tr>
+      <tr>
+        <td><strong>", comparison_stats$Indicator_KO[6], " / ", comparison_stats$Indicator_ES[6], "</strong></td>
+        <td style='text-align: center; color: #0047A0; font-weight: bold;'>", comparison_stats$Korea[6], "</td>
+        <td style='text-align: center; color: #D52B1E; font-weight: bold;'>", comparison_stats$Paraguay[6], "</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+"))
+```
